@@ -92,7 +92,7 @@ def runCouncil(user_prompt, token_budget=None):
         print(colorize(f"Token budget of {token_budget} exhausted during generation. Stopping before evaluation.", YELLOW))
         return None
 
-    anonymized, id_to_model = randomize(generator_outputs)
+    anonymized, id_to_model, scrub_log = randomize(generator_outputs)
     response_ids = list(anonymized.keys())
     evaluation_prompt = buildEvaluationPrompt(user_prompt, anonymized, response_ids)
 
@@ -165,6 +165,7 @@ def runCouncil(user_prompt, token_budget=None):
         "prompt": user_prompt,
         "responses": anonymized,
         "id_to_model": id_to_model,
+        "scrub_log": scrub_log,
         "evaluations": evaluations,
         "scores": scores,
         "hallucinations": hallucinations,

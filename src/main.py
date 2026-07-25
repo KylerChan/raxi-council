@@ -225,6 +225,28 @@ def buildReport(result, report_name):
         lines.append(f"| Cluster_{index} | {', '.join(cluster)} |")
     lines.append("")
 
+    lines.append("## Anonymization Scrubbing (audit)")
+    lines.append("")
+    lines.append("_Self-identification scrubbed from response bodies before evaluation. "
+                 "Not shown to evaluators. Covers explicit self-naming/maker/version "
+                 "references only; stylistic fingerprinting is not addressed._")
+    lines.append("")
+    scrub_log = result.get("scrub_log", {})
+    total_scrubbed = sum(len(matches) for matches in scrub_log.values())
+    if total_scrubbed == 0:
+        lines.append("No self-identifying content was detected in any response.")
+        lines.append("")
+    else:
+        lines.append("| Response | Model | Pattern | Matched text | Replaced with |")
+        lines.append("|---|---|---|---|---|")
+        for response_id in sorted(scrub_log.keys()):
+            model = result["id_to_model"][response_id]
+            for match in scrub_log[response_id]:
+                matched = match["matched_text"].replace("\n", " ").replace("|", "\\|")
+                replacement = match["replacement"].replace("|", "\\|")
+                lines.append(f"| {response_id} | `{model}` | {match['pattern']} | {matched} | {replacement} |")
+        lines.append("")
+
     lines.append("## API Usage")
     lines.append("")
     lines.append("| Stage | Persona | Model | Prompt Tokens | Completion Tokens | Total Tokens | Cost | Duration |")
