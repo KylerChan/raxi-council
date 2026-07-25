@@ -13,9 +13,10 @@ def extractUsage(model, data):
         "total_tokens": raw_usage.get("total_tokens", 0),
     }
 
-def sendRequestGen(model, prompt):
+def sendRequestGen(model, prompt, max_tokens=MAX_TOKENS_GENERATOR):
     PAYLOAD = {
         "model": model,
+        "max_tokens": max_tokens,
         "messages": [{"role": "user", "content": prompt}]
     }
     res = r.post(AIAND_ENDPOINT, headers=HEADERS, json=PAYLOAD)
@@ -40,9 +41,10 @@ def personaLoader(persona):
     file.close()
     return content
 
-def sendRequestEval(model, prompt, persona_instructions):
+def sendRequestEval(model, prompt, persona_instructions, max_tokens=MAX_TOKENS_EVALUATOR):
     PAYLOAD = {
         "model": model,
+        "max_tokens": max_tokens,
         "messages": [
             {"role": "system", "content": persona_instructions},
             {"role": "user", "content": prompt}

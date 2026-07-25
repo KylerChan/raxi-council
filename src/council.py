@@ -1,14 +1,16 @@
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from config import GENERATION_MODELS, EVALUATION_MODELS, PERSONA_ENDPOINTS
+from config import GENERATION_MODELS, EVALUATION_MODELS, PERSONA_ENDPOINTS, SEMANTIC_ENTROPY_MODEL
 from send_requests import sendRequestGen, sendRequestEval, personaLoader
 from anonymize import randomize
 from orchestrator import parseEvaluation, scoreResponses, pickWinner
 from budget import logUsage, totalTokens, totalCost, budgetExceeded
 from colors import colorize, BOLD, CYAN, GREEN, RED, YELLOW
+from safety import classifyPromptSafety
+from semantic_entropy import buildSemanticEntropyPrompt, analyseSemanticEntropy
 
-PERSONAS = list(PERSONA_ENDPOINTS.keys()) # order matches EVALUATION_MODELS by index
+PERSONAS = ["expert", "logician", "sceptic"] # order matches EVALUATION_MODELS by index
 
 def buildSchemaHint(response_ids):
     evaluations = {}
@@ -47,6 +49,18 @@ def runCouncil(user_prompt, token_budget=None):
     start_time = time.time()
     usage_log = []
 
+    print(colorize("\n[Safety] Checking prompt", BOLD + CYAN))
+    safety_response = classifyPromptSafety(user_prompt)
+    if safety_response["blocked"]:
+        print(colorize(f"  Blocked: {safety_response['title']} ({safety_response['category']})", RED))
+        return {
+            "blocked": True,
+            "prompt": user_prompt,
+            "safety_response": safety_response,
+            "elapsed_seconds": round(time.time() - start_time, 2),
+        }
+    print(colorize("  Prompt allowed", GREEN))
+
     print(colorize(f"\n[1/3] Generation - calling {len(GENERATION_MODELS)} models in parallel", BOLD + CYAN))
     stage_start = time.time()
     generator_outputs = {}
@@ -82,20 +96,37 @@ def runCouncil(user_prompt, token_budget=None):
     response_ids = list(anonymized.keys())
     evaluation_prompt = buildEvaluationPrompt(user_prompt, anonymized, response_ids)
 
-    print(colorize(f"\n[2/3] Evaluation - calling {len(EVALUATION_MODELS)} arbiters in parallel", BOLD + CYAN))
+    print(colorize(f"\n[2/3] Evaluation - calling {len(EVALUATION_MODELS)} arbiters + semantic entropy in parallel", BOLD + CYAN))
     stage_start = time.time()
     evaluations = {}
-    with ThreadPoolExecutor(max_workers=len(EVALUATION_MODELS)) as executor:
+    semantic_entropy_raw = None
+    with ThreadPoolExecutor(max_workers=len(EVALUATION_MODELS) + 1) as executor:
         futures = {}
         for persona, model in zip(PERSONAS, EVALUATION_MODELS):
             instructions = personaLoader(persona)
             print(f"  -> {persona} ({model}) sent")
-            futures[executor.submit(sendRequestEval, model, evaluation_prompt, instructions)] = (persona, time.time())
+            futures[executor.submit(sendRequestEval, model, evaluation_prompt, instructions)] = ("evaluator", persona, time.time())
+
+        semantic_instructions = personaLoader("semantic_entropy")
+        semantic_prompt = buildSemanticEntropyPrompt(user_prompt, anonymized, response_ids)
+        print(f"  -> semantic_entropy ({SEMANTIC_ENTROPY_MODEL}) sent")
+        futures[executor.submit(sendRequestEval, SEMANTIC_ENTROPY_MODEL, semantic_prompt, semantic_instructions)] = ("semantic", None, time.time())
 
         for future in as_completed(futures):
-            persona, call_start = futures[future]
+            kind, persona, call_start = futures[future]
             raw, usage = future.result()
             duration = round(time.time() - call_start, 2)
+
+            if kind == "semantic":
+                logUsage(usage_log, "semantic_entropy", None, usage, duration_seconds=duration)
+                if raw:
+                    tokens = usage["total_tokens"] if usage else "?"
+                    print(colorize(f"  <- semantic_entropy responded ({tokens} tokens, {duration}s)", GREEN))
+                else:
+                    print(colorize(f"  <- semantic_entropy failed ({duration}s)", RED))
+                semantic_entropy_raw = raw
+                continue
+
             logUsage(usage_log, "evaluation", persona, usage, duration_seconds=duration)
 
             if raw == None:
@@ -120,18 +151,24 @@ def runCouncil(user_prompt, token_budget=None):
     print(colorize("\n[3/3] Aggregating scores", BOLD + CYAN))
     scores, hallucinations = scoreResponses(evaluations, response_ids)
     winner_id = pickWinner(scores)
+    semantic_entropy = analyseSemanticEntropy(semantic_entropy_raw, response_ids)
+
+    if semantic_entropy["cluster_count"] > 1:
+        print(f"  Semantic agreement: {semantic_entropy['agreement_score']} ({semantic_entropy['cluster_count']} distinct clusters)")
 
     if winner_id == None:
         print(colorize("No evaluator produced a usable score.", RED))
         return None
 
     return {
+        "blocked": False,
         "prompt": user_prompt,
         "responses": anonymized,
         "id_to_model": id_to_model,
         "evaluations": evaluations,
         "scores": scores,
         "hallucinations": hallucinations,
+        "semantic_entropy": semantic_entropy,
         "winner_id": winner_id,
         "winner_response": anonymized[winner_id],
         "winner_model": id_to_model[winner_id],

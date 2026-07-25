@@ -13,8 +13,23 @@ MAX_TOKENS_EVALUATOR = 768
 PERSONA_ENDPOINTS = { # filepaths of where the different persona files reside
     "expert": "../prompts/expert.txt",
     "logician": "../prompts/logician.txt",
-    "sceptic": "../prompts/sceptic.txt"
+    "sceptic": "../prompts/sceptic.txt",
+    "semantic_entropy": "../prompts/semantic_entropy.txt"
 }
+
+ARBITER_WEIGHTS = { # how much each evaluator's score counts toward the final weighted score
+    "sceptic": 0.5,
+    "expert": 0.25,
+    "logician": 0.25
+}
+
+DIMENSION_WEIGHTS = { # how much each rubric dimension counts toward a single evaluator's score
+    "factual_accuracy": 0.5,
+    "completeness": 0.25,
+    "reasoning_quality": 0.25
+}
+
+SEMANTIC_ENTROPY_MODEL = 'qwen/qwen3.6-27b' # free tier, used for the extra semantic clustering call
 
 HEADERS = { # preset headers so that I don't have to keep typing it out, designed for modularity
     "Authorization": f"Bearer {AIAND_API_KEY}",
