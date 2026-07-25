@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+results/*
+!results/.gitkeep
+.vscode/
+.DS_Store
+Thumbs.db
